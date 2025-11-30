@@ -145,8 +145,8 @@ with mlflow.start_run(run_name=run_name) as run:
     print(f"Logged: {plot_filename_3}")
     
     # Cleanup local files
-    for f in [plot_filename_1, plot_filename_2, plot_filename_3]:
-        if os.path.exists(f):
-            os.remove(f)
+    # for f in [plot_filename_1, plot_filename_2, plot_filename_3]:
+    #     if os.path.exists(f):
+    #         os.remove(f)
 
 print("\n--- Run Complete. Check MLflow UI. ---")
