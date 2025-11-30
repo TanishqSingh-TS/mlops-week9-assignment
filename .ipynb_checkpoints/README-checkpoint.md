@@ -1,51 +1,59 @@
-# MLOps Week 8 Assignment: Impact of Data Poisoning on Model Performance
+# MLOps Week 9 Assignment: Model Fairness & Explainability with SHAP
 
-This repository contains the files for an MLOps experiment focused on quantifying the impact of data poisoning on a model's performance. The pipeline is designed to automatically train multiple models with varying levels of "poisoned" (intentionally mislabeled) data and log all results to MLflow for comparison.
+This repository contains the pipeline for an MLOps experiment focused on **Responsible AI**. Instead of simply training a model, this pipeline incorporates fairness auditing (using Fairlearn) and model explainability (using SHAP) to ensure the model is not only accurate but also transparent and unbiased.
 
 ## Overview
 
-The core goal of this project is to demonstrate and measure the "Garbage In, Garbage Out" principle. The experiment automatically:
+The core goal of this project is to move beyond aggregate accuracy and understand **how** the model makes decisions and **who** it might be biased against. The pipeline automatically:
 
-1.  **Defines Poison Levels**: Sets a list of percentages (e.g., 0%, 5%, 10%... 75%) to represent the amount of data to poison.
-2.  **Poisons Data**: For each level, it creates a new "poisoned" version of the training dataset by randomly flipping a percentage of the labels.
-3.  **Trains & Evaluates**: It trains a `DecisionTreeClassifier` using `GridSearchCV` on each poisoned dataset.
-4.  **Logs Results**: It logs all hyperparameters, metrics, and models from every run to an MLflow tracking server.
-5.  **Compares Performance**: The final, clean test accuracy of each model is logged, allowing for a clear comparison of how performance degrades as the data quality gets worse.
- 
-## 📂 Repository Structure
+1.  **Simulates Sensitive Data**: Injects a random `location` attribute (0 or 1) into the Iris dataset to simulate a protected group.
+2.  **Trains a Model**: Trains a `DecisionTreeClassifier` using `GridSearchCV`.
+3.  **Audits Fairness**: Uses `Fairlearn` to calculate performance differences between the two "locations" to check for bias.
+4.  **Generates Explanations**: Uses `SHAP` (SHapley Additive exPlanations) to create visual explanations for global feature importance and local predictions.
+5.  **Granular Evaluation**: Calculates specific performance metrics (Precision, Recall, F1) strictly for the `virginica` class.
+6.  **Logs Everything**: All metrics, parameters, and **image artifacts** (plots) are logged to MLflow.
 
-Here's an overview of the key files and directories in this project:
+##  Repository Structure
 
-* **`model_train.py`**: The main Python script that defines the poisoning function, sets up MLflow, loops through the poison levels, and runs the training and evaluation.
-* **`data/iris.csv`**: The original, clean source dataset (managed by DVC).
-* **`requirements.txt`**: Lists all Python dependencies for the project (e.g., `mlflow`, `scikit-learn`, `pandas`).
-* **`README.md`**: This file, explaining the project's purpose and how to interpret the results.
+* **`model_train.py`**: The main orchestration script that handles data loading, training, fairness calculation, SHAP plotting, and MLflow logging.
+* **`data/iris.csv`**: The source dataset.
+* **`requirements.txt`**: Dependencies (including `shap`, `fairlearn`, `mlflow`, `scikit-learn`, `matplotlib`).
+* **`README.md`**: Project documentation.
 
-## ⚙️ How It Works
+##  How It Works
 
-The entire experiment is orchestrated by the `model_train.py` script:
+The experiment flow in `model_train.py` is as follows:
 
-1.  **Setup**: The script connects to the MLflow tracking server (e.g., `http://34.45.167.124:5000`) and enables `mlflow.sklearn.autolog()`.
-2.  **Load Data**: The clean `iris.csv` is loaded and split into a training set and a clean, untouched test set.
-3.  **Poisoning Loop**: The script iterates through the `poison_levels` list.
-4.  **Inside the Loop (For each poison level):**
-    * A new, named MLflow run is started (e.g., `DecisionTree_Poison_15pct`).
-    * The `poison_data` function creates a poisoned copy of the training labels.
-    * The run is **tagged** with the `poison_percent_tag` for easy filtering.
-    * A `GridSearchCV` model is trained on the `X_train` features and the **poisoned** `y_train` labels.
-    * The best model from the grid search is evaluated against the **clean** `X_test` and `y_test` data.
-    * `mlflow.sklearn.autolog()` logs all `GridSearchCV` runs, and we manually log the final `test_accuracy` and `poison_percent` as metrics.
+1.  **Setup**: Connects to the MLflow tracking server (e.g., `http://34.28.8.97:5000`).
+2.  **Data Augmentation**: Loads `iris.csv` and adds a random `location` column. This serves as our "sensitive attribute" for the fairness check.
+3.  **Training**: A Decision Tree is trained via Grid Search.
+4.  **Granular Metrics**: The script calculates `precision`, `recall`, and `f1-score` specifically for the **Virginica** class to see how well the model identifies that specific flower type.
+5.  **Fairness Audit**: It compares accuracy between `location=0` and `location=1`. A high difference indicates potential bias (even if the attribute is random noise, it's good to verify the model ignores it).
+6.  **Explainability (SHAP)**:
+    * **Waterfall Plot**: Explains *why* the model made a specific prediction for the first sample in the test set.
+    * **Beeswarm Plot**: Shows how features impact the model globally (positive vs. negative impact).
+    * **Bar Plot**: Shows the absolute importance of each feature.
+    * *All plots are saved as PNGs and uploaded as MLflow Artifacts.*
 
-## 📈 How to Analyze the Results
+##  How to Analyze the Results
 
-The primary output of this experiment is the **MLflow UI**.
+The primary output is viewed in the **MLflow UI**.
 
-1.  Go to the MLflow server URL: `http://34.45.167.124:5000`.
-2.  You will see all the runs (e.g., `DecisionTree_Poison_0pct`, `..._5pct`, `..._10pct`, etc.).
-3.  **Select all** the runs from this experiment.
-4.  Click the **"Compare"** button.
-5.  **Generate Comparison Plots:**
-    * Go to the "Parallel Coordinates Plot" to see how the best hyperparameters (like `max_depth`) change.
-    * Go to the "Scatter Plot" and set:
-        * **X-axis**: `poison_percent` (the metric we logged)
-        * **Y-axis**: `test_accuracy`
+1.  **Metrics**:
+    * Check `test_accuracy` for overall performance.
+    * Check `virginica_f1` to see how well the model handles the specific target class.
+    * Check `accuracy_difference_location`. Ideally, this should be close to **0.0**, meaning the model treats both locations equally.
+
+2.  **Artifacts (The "Visuals")**:
+    * Click on a specific Run in MLflow.
+    * Scroll down to the **"Artifacts"** section.
+    * You will see the generated images:
+        * `shap_waterfall_single_sample.png`: Local interpretability.
+        * `shap_beeswarm_virginica.png`: Global feature impact.
+        * `shap_bar_virginica.png`: Feature importance ranking.
+
+##  Key Takeaways
+
+* **Fairness**: We ensure the model isn't learning spurious correlations from the random `location` feature.
+* **Transparency**: We can explain exactly which features (e.g., Petal Length) drive the model to predict "Virginica."
+* **Specificity**: We track class-level metrics rather than just a single global accuracy score.

@@ -1,4 +1,4 @@
-name: MLOps Model CI + MLflow + Data Poisioned
+name: MLOps Model CI + MLflow + Fairness
 
 on:
   push:
@@ -24,15 +24,15 @@ jobs:
         uses: actions/setup-python@v4
         with:
           python-version: '3.10'
-    
+      
       - name: Setup CML (Continuous Machine Learning)
         uses: iterative/setup-cml@v2.0.1
         
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install scikit-learn pandas numpy pytest joblib matplotlib dvc dvc-gs mlflow tabulate
+          # Added fairlearn and shap to dependencies
+          pip install scikit-learn pandas numpy pytest joblib matplotlib dvc dvc-gs mlflow tabulate shap fairlearn
           pip install dvc[gcs]
         
       - name: Google Cloud Authentication
@@ -40,27 +40,47 @@ jobs:
         uses: 'google-github-actions/auth@v3'
         with:
           credentials_json: '${{ secrets.GCP_SA }}'
-    
+        
       - name: Pulling Data using DVC
         run: |
           dvc pull
-      
-      - name: Training Model
+        
+      - name: Training Model & Capturing Output
         run: |
-          python3 model_train.py
+          # Run the script and pipe output to both console and a log file
+          python3 model_train.py | tee training_log.txt
 
-      
-      - name: Create cml report
-        run: |
-          # --- 1. Create the base report content ---
-          echo "# CML Report" > report.md
-          
-          # --- 2. Data Poisoing Results ---
-          echo "## Data Poisoning Done at 0% 5% 10% 15% 25% 50% 75%" >> report.md
-          
-          # Post the entire report.md content as a comment
-          cml comment create report.md
-        
-        
+      - name: Create CML Report
         env:
           REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # --- 1. Extract Metrics from Log ---
+          # We grep the specific print statements from model_train.py
+          
+          ACC_DIFF=$(grep "Accuracy Difference:" training_log.txt | head -1 | awk -F ': ' '{print $2}')
+          TEST_ACC=$(grep "Overall Test Accuracy:" training_log.txt | head -1 | awk -F ': ' '{print $2}')
+          VIR_F1=$(grep "Virginica F1 Score:" training_log.txt | head -1 | awk -F ': ' '{print $2}')
+
+          # --- 2. Create the Markdown Report ---
+          echo "#  Model Fairness & Performance Report" > report.md
+          
+          echo "##  Key Metrics" >> report.md
+          echo "| Metric | Value | Description |" >> report.md
+          echo "| :--- | :--- | :--- |" >> report.md
+          echo "| **Overall Accuracy** | $TEST_ACC | General model performance on test set |" >> report.md
+          echo "| **Virginica F1** | $VIR_F1 | Specific performance for the target class |" >> report.md
+          echo "| **Fairness Gap** | $ACC_DIFF | Accuracy difference between Locations (Lower is Better) |" >> report.md
+          
+          echo "" >> report.md
+          echo "##  Interpretation" >> report.md
+          echo "The **Fairness Gap** measures the difference in accuracy between Location 0 and Location 1." >> report.md
+          echo "- If this value is close to **0.0**, the model is fair regarding location." >> report.md
+          echo "- If this value is high (e.g., > 0.1), the model may be biased." >> report.md
+
+          # --- 3. Publish to GitHub Comment ---
+	  echo "##  SHAP Explanations" >> report.md
+          echo "### Global Feature Importance" >> report.md
+          echo "![](./shap_beeswarm_virginica.png)" >> report.md
+          
+          
+          cml comment create report.md
